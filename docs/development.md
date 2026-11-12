@@ -27,7 +27,7 @@ Rust の N 次元転送には `gpu::upload_view`、`gpu::upload_array`、
 
 ## 検証と開発
 
-Rust 1.96.1、Vulkan compute を使える GPU、Nu 0.116.1、GNU Make、SPIRV-Tools の `spirv-val` が必要。
+Rust 1.97.1、Vulkan compute を使える GPU、Nu 0.117.0、GNU Make、SPIRV-Tools の `spirv-val` が必要。
 `VM_GPU` は `d0` / `d1` が離散 GPU の番号、`i0` が内蔵 GPU の番号。未指定は `d0`。
 実際に選ばれた GPU 名を実行時に表示する。
 

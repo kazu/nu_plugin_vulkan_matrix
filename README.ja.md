@@ -29,7 +29,7 @@ f64 の行列積の例（NPY ファイルからの読込を含む、10回平均�
 
 ## インストール
 
-Nu 0.116.1、Rust 1.96.1（`rust-toolchain.toml`）、対象 dtype の非正規化数を保持できる
+Nu 0.117.0、Rust 1.97.1（`rust-toolchain.toml`）、対象 dtype の非正規化数を保持できる
 Vulkan GPU が必要です。バックエンドは本体に同梱されています。
 
 Nushell で crates.io からインストールします。

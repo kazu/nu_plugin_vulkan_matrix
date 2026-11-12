@@ -29,7 +29,7 @@ See [benchmarks][benchmarks] for measurement conditions and results for all GPUs
 
 ## Installation
 
-Requires Nu 0.116.1, Rust 1.96.1 (`rust-toolchain.toml`), and a Vulkan GPU that preserves subnormal values
+Requires Nu 0.117.0, Rust 1.97.1 (`rust-toolchain.toml`), and a Vulkan GPU that preserves subnormal values
 for the selected dtype. The backend is bundled with the plugin.
 
 Install from crates.io in Nushell:
