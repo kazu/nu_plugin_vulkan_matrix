@@ -7,7 +7,7 @@ use std::{process::Command, sync::Arc};
 
 #[cube(launch)]
 fn write_float<T: Float>(output: &mut [T]) {
-    output[0] = T::new(1.0);
+    output[0] = T::new(1.0_f32);
 }
 
 #[test]
