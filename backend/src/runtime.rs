@@ -864,10 +864,12 @@ async fn request_adapter(
         // Debug/validation layers cost real per-dispatch CPU time, so only
         // source-level compilation logging (`full`) opts into them — `basic`
         // is passive name-only logging and must not change how kernels run.
+        // InstanceFlags::default() enables debugging in debug builds, so use
+        // the release-build default explicitly when debugging is not requested.
         match (debug.profile_level(), debug.compilation_source_activated()) {
             (Some(ProfileLevel::Full), _) => InstanceFlags::advanced_debugging(),
             (_, true) => InstanceFlags::debugging(),
-            (_, false) => InstanceFlags::default(),
+            (_, false) => InstanceFlags::VALIDATION_INDIRECT_CALL,
         }
     };
     #[cfg(feature = "vulkan-validate")]
