@@ -5,11 +5,23 @@ next release overwrites it. What belongs in a release note belongs in a commit m
 
 The crate's tags (`v*`) mark releases.
 
+## [0.1.3] - 2026-11-12
+
+### Changed
+
+- Update to Nushell 0.117.0
+
+### Fixed
+
+- fix: avoid unintended Vulkan debug flags
+- fix: specify float type for Rust 1.97
+
 ## [0.1.2] - 2026-10-19
 
 ### Changed
 
 - update READMME
+- release: v0.1.2
 
 ## [0.1.1] - 2026-10-17
 
