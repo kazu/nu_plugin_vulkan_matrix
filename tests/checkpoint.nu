@@ -35,6 +35,13 @@ def main [dir: path, --device: string = 'd0'] {
         assert error { checkpoint save-prefix $model $prefix $cache }
         assert error { checkpoint resume $model [] $cache }
         let result = checkpoint resume $model $suffix $cache
+        let shorter = $result.cache.1.keys | vulkan matrix slice 0 0 3
+        let mixed = $result.cache | update 1 {keys: $shorter, values: $shorter}
+        assert error { transformer forward $model [1] $mixed }
+        assert error { transformer forward $model [1] ($result.cache | first 4) }
+        let long = vulkan matrix zeros 512 32 --device $device --dtype f32 | vulkan matrix reshape 512 4 8
+        let filled = $result.cache | each { {keys: $long, values: $long} }
+        assert error { transformer forward $model [1] $filled }
         let logits = $result.logits | vulkan matrix into-nu
         assert equal ($logits | length) 512
         assert equal $full.next 432

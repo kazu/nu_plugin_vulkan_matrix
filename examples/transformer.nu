@@ -5,6 +5,19 @@ use layers.nu *
 export def forward [model: record, input: list<int>, cache: list] {
     let n = $input | length
     let start = if ($cache | is-empty) { 0 } else { $cache.0.keys.shape.0 }
+    if $n == 0 or $start + $n > 512 {
+        error make {msg: 'Require nonempty input within the 512-token context'}
+    }
+    if not ($cache | is-empty) and ($cache | length) != ($model.layers | length) {
+        error make {msg: 'Expected one KV pair per layer'}
+    }
+    for layer in $cache {
+        for tensor in [$layer.keys $layer.values] {
+            if $tensor.dtype != 'f32' or $tensor.shape != [$start 4 8] {
+                error make {msg: 'Inconsistent KV history'}
+            }
+        }
+    }
     let angles = rotations $start $n 8 --device $model.embedding.device --dtype f32
     mut x = $model.embedding | vulkan matrix gather 0 $input
     mut updated = []

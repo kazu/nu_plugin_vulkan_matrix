@@ -28,16 +28,5 @@ export def resume [model: record, suffix: list<int>, dir: path] {
             {field: $field, tensor: $tensor}
         } | transpose -ird
     }
-    let n = $cache.0.keys.shape.0
-    if ($suffix | is-empty) or $n + ($suffix | length) > 512 {
-        error make {msg: 'Require a nonempty suffix within the 512-token context'}
-    }
-    for layer in $cache {
-        for tensor in ($layer | values) {
-            if $tensor.dtype != 'f32' or $tensor.shape != [$n 4 8] {
-                error make {msg: 'Inconsistent KV checkpoint'}
-            }
-        }
-    }
     transformer forward $model $suffix $cache
 }
