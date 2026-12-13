@@ -21,6 +21,11 @@ fn page_size() -> Result<usize> {
 }
 
 impl Context {
+    pub(super) fn mapping_base(&self, offset: usize) -> Result<usize> {
+        let alignment = self.alignment.max(page_size()?);
+        Ok(offset - offset % alignment)
+    }
+
     pub fn new(gpu: &Gpu) -> Result<Self> {
         let hal = unsafe { gpu.device.as_hal::<wgpu::hal::api::Vulkan>() }
             .ok_or("Vulkan device required")?;
@@ -88,13 +93,14 @@ impl Drop for Imported {
     }
 }
 impl Imported {
-    pub fn new(
+    pub fn region(
         ctx: &Context,
         file: File,
         size: u64,
         offset: u64,
         writable: bool,
         required_len: u64,
+        base: u64,
     ) -> Result<Self> {
         let d = &ctx.device;
         let mut external = vk::ExternalMemoryBufferCreateInfo::default()
@@ -125,17 +131,21 @@ impl Imported {
             let page = page_size()?;
             let file_len = file.metadata()?.len();
             if file_len < required_len
-                || len as u64
+                || base
+                    .checked_add(len as u64)
+                    .ok_or("import range overflow")?
                     > file_len
                         .checked_next_multiple_of(page as u64)
                         .ok_or("file size overflow")?
             {
                 return Err("file does not cover the GPU import range".into());
             }
+            let mut options = memmap2::MmapOptions::new();
+            options.offset(base).len(len);
             let mapping = if writable {
-                Mapping::Write(unsafe { memmap2::MmapOptions::new().len(len).map_mut(&file)? })
+                Mapping::Write(unsafe { options.map_mut(&file)? })
             } else {
-                Mapping::Read(unsafe { memmap2::MmapOptions::new().len(len).map(&file)? })
+                Mapping::Read(unsafe { options.map(&file)? })
             };
             let pointer = mapping.pointer();
             if !(pointer as usize).is_multiple_of(ctx.alignment) {

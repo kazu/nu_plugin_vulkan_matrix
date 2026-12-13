@@ -17,7 +17,8 @@ $shared | vulkan matrix scale 3
 ## 対応形式
 
 形式は標準の NumPy `.npy`。C-order（行優先）、little-endian の `<f4` / `<f8`、
-空でない 1 次元または 2 次元配列を扱う。入力は NPY v1/v2/v3、ヘッダーは最大 64 KiB。
+1 次元以上の配列を扱う。各軸の長さは 1 以上とする。
+入力は NPY v1/v2/v3 で、入出力ともヘッダーは最大 64 KiB。
 出力は NPY v2 で、shape と dtype をヘッダーに保存するため、別途指定する必要はない。
 標準 NPY ヘッダーの空白パディングで GPU の import alignment に合わせる。
 空の先頭ページを要求する独自形式ではない。

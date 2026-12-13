@@ -1,6 +1,22 @@
-//! Shape changes share GPU storage and never download elements.
+//! Shape changes share storage. Indexed copies stay on the GPU.
 use crate::gpu::Result;
 use cubecl::std::tensor::TensorHandle;
+
+mod index;
+pub(crate) use index::{concat, gather, slice};
+
+pub(crate) fn permute(input: &TensorHandle, axes: &[usize]) -> Result<TensorHandle> {
+    let rank = input.shape().len();
+    if axes.len() != rank || !(0..rank).all(|axis| axes.contains(&axis)) {
+        return Err("axes must contain each input axis exactly once".into());
+    }
+    let mut output = input.clone();
+    for (position, &axis) in axes.iter().enumerate() {
+        output.metadata.shape[position] = input.shape()[axis];
+        output.metadata.strides[position] = input.strides()[axis];
+    }
+    Ok(output)
+}
 
 /// Reverses all axes, sharing the input buffer.
 ///
@@ -54,6 +70,14 @@ pub fn reshape(input: &TensorHandle, shape: &[usize]) -> Result<TensorHandle> {
         input.handle.clone(),
         input.dtype,
     ))
+}
+
+pub(crate) fn output_bytes(gpu: &crate::gpu::Gpu, n: usize, width: usize) -> Result<usize> {
+    let bytes = n.checked_mul(width).ok_or("output size overflow")?;
+    if bytes as u64 > gpu.client.properties().memory.max_page_size {
+        return Err("output exceeds the device allocation limit".into());
+    }
+    Ok(bytes)
 }
 
 pub(crate) fn count_elements(shape: &[usize]) -> Result<usize> {

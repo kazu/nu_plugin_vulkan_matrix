@@ -1,6 +1,6 @@
 [package]
 name = "nu_plugin_vulkan_matrix"
-version = "0.1.3"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.97.1"
 description = "GPU matrix operations for Nushell using Vulkan"
@@ -9,7 +9,6 @@ repository = "https://github.com/kazu/nu_plugin_vulkan_matrix"
 readme = "README.md"
 keywords = ["nushell", "plugin", "vulkan", "matrix", "gpu"]
 categories = ["command-line-utilities", "mathematics"]
-build = "backend/build.rs"
 
 [features]
 default = ["std", "spirv"]
@@ -43,6 +42,7 @@ serde = { version = "1", features = ["derive", "rc"] }
 typetag = "0.2"
 libc = "0.2"
 memmap2 = "0.9"
+safetensors = "=0.8.0"
 npyz = "=0.9.1"
 py_literal = "0.4"
 tempfile = "3"

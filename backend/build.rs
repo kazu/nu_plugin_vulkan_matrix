@@ -1,7 +1,7 @@
 use cfg_aliases::cfg_aliases;
 use std::env;
 
-fn main() {
+pub fn configure() {
     // Setup cfg aliases
     cfg_aliases! {
         apple_silicon: { all(target_os = "macos", target_arch = "aarch64") },

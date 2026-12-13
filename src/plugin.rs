@@ -41,6 +41,12 @@ pub struct MatrixPlugin {
 
 #[cfg(target_os = "linux")]
 mod file_commands;
+#[cfg(target_os = "linux")]
+mod quantized;
+mod select;
+mod tensor;
+#[cfg(target_os = "linux")]
+mod weights;
 
 impl MatrixPlugin {
     pub fn new() -> Result<Self, LabeledError> {
@@ -149,6 +155,7 @@ impl Plugin for MatrixPlugin {
         env!("CARGO_PKG_VERSION").into()
     }
     fn commands(&self) -> Vec<Box<dyn PluginCommand<Plugin = Self>>> {
+        use tensor::TensorCommand;
         vec![
             Box::new(Devices),
             Box::new(FromNu),
@@ -157,7 +164,30 @@ impl Plugin for MatrixPlugin {
             Box::new(file_commands::FromNpy),
             #[cfg(target_os = "linux")]
             Box::new(file_commands::ToNpy),
+            #[cfg(target_os = "linux")]
+            Box::new(file_commands::NpyChunks),
+            #[cfg(target_os = "linux")]
+            Box::new(file_commands::NpyProgress),
+            #[cfg(target_os = "linux")]
+            Box::new(quantized::Q8Multiply),
+            #[cfg(target_os = "linux")]
+            Box::new(weights::FromWeights::Safetensors),
+            #[cfg(target_os = "linux")]
+            Box::new(weights::FromWeights::Gguf),
             Box::new(Multiply),
+            Box::new(select::Select::Argmax),
+            Box::new(select::Select::TopK),
+            Box::new(TensorCommand::Bmm),
+            Box::new(TensorCommand::Slice),
+            Box::new(TensorCommand::Permute),
+            Box::new(TensorCommand::Gather),
+            Box::new(TensorCommand::Concat),
+            Box::new(TensorCommand::Exp),
+            Box::new(TensorCommand::Sqrt),
+            Box::new(TensorCommand::Rsqrt),
+            Box::new(TensorCommand::Silu),
+            Box::new(TensorCommand::Gelu),
+            Box::new(TensorCommand::Softmax),
             Box::new(ReductionCommand::Sum),
             Box::new(ReductionCommand::Max),
             Box::new(ReductionCommand::Mean),

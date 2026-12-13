@@ -3,11 +3,28 @@ use cubecl::{CubeElement, ir::ElemType};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
-pub(super) struct Layout {
+const MAX_HEADER_BYTES: usize = 65536;
+
+pub(crate) struct Layout {
     pub shape: Vec<usize>,
     pub dtype: ElemType,
     pub offset: usize,
     pub bytes: usize,
+}
+
+impl Layout {
+    pub(super) fn rows(mut self, start: usize, rows: usize) -> Result<Self> {
+        let total = self.shape[0];
+        if rows == 0 || start >= total || rows > total - start {
+            return Err("requested rows exceed the nonempty array range".into());
+        }
+        // read() checked the whole nonempty extent, including its file offset.
+        let width = self.bytes / total;
+        self.offset += start * width;
+        self.bytes = rows * width;
+        self.shape[0] = rows;
+        Ok(self)
+    }
 }
 
 pub(super) fn read(file: &mut File) -> Result<Layout> {
@@ -28,7 +45,7 @@ pub(super) fn read(file: &mut File) -> Result<Layout> {
         _ => return Err("unsupported .npy version".into()),
     };
     let total = start.checked_add(len).ok_or("header size overflow")?;
-    if total > 65536 {
+    if total > MAX_HEADER_BYTES {
         return Err(".npy header exceeds 64 KiB".into());
     }
     file.seek(SeekFrom::Start(0))?;
@@ -52,8 +69,8 @@ pub(super) fn read(file: &mut File) -> Result<Layout> {
         .find(|(key, _)| key.as_string().is_some_and(|s| s == "shape"))
         .and_then(|(_, value)| value.as_tuple())
         .ok_or("expected shape tuple")?;
-    if !(1..=2).contains(&dims.len()) {
-        return Err("expected rank one or two".into());
+    if dims.is_empty() {
+        return Err("expected at least one dimension".into());
     }
     dims.iter().try_fold(8usize, |size, dim| {
         let n: usize = dim
@@ -62,12 +79,15 @@ pub(super) fn read(file: &mut File) -> Result<Layout> {
             .to_string()
             .parse()
             .map_err(|_| "invalid dimension")?;
+        if n == 0 {
+            return Err("empty or truncated .npy array");
+        }
         size.checked_mul(n).ok_or("array size overflow")
     })?;
     file.rewind()?;
     let header = npyz::NpyHeader::from_reader((&mut *file).take(total as u64))?;
-    if header.order() != npyz::Order::C || !(1..=2).contains(&header.shape().len()) {
-        return Err("expected a C-order one- or two-dimensional array".into());
+    if header.order() != npyz::Order::C {
+        return Err("expected a C-order array".into());
     }
     let (dtype, width): (_, usize) = if header.dtype() == npyz::DType::new_scalar("<f8".parse()?) {
         (f64::cube_type(), 8)
@@ -85,9 +105,7 @@ pub(super) fn read(file: &mut File) -> Result<Layout> {
         .iter()
         .try_fold(width, |n, &dim| n.checked_mul(dim))
         .ok_or("array size overflow")?;
-    if bytes == 0
-        || total.checked_add(bytes).ok_or("array size overflow")? as u64 > file.metadata()?.len()
-    {
+    if total.checked_add(bytes).ok_or("array size overflow")? as u64 > file.metadata()?.len() {
         return Err("empty or truncated .npy array".into());
     }
     Ok(Layout {
@@ -99,8 +117,8 @@ pub(super) fn read(file: &mut File) -> Result<Layout> {
 }
 
 pub(super) fn header(shape: &[usize], dtype: ElemType, alignment: usize) -> Result<Vec<u8>> {
-    if !(1..=2).contains(&shape.len()) || shape.contains(&0) {
-        return Err("expected nonempty rank one or two".into());
+    if shape.is_empty() || shape.contains(&0) {
+        return Err("expected a nonempty array with at least one dimension".into());
     }
     if alignment == 0 || !alignment.is_power_of_two() || alignment > 65536 {
         return Err("unsupported import alignment".into());
@@ -123,6 +141,9 @@ pub(super) fn header(shape: &[usize], dtype: ElemType, alignment: usize) -> Resu
         .checked_add(13)
         .and_then(|n| n.checked_next_multiple_of(alignment.max(64)))
         .ok_or("header size overflow")?;
+    if total > MAX_HEADER_BYTES {
+        return Err(".npy header exceeds 64 KiB".into());
+    }
     let len = u32::try_from(total - 12)?;
     let mut out = b"\x93NUMPY\x02\x00".to_vec();
     out.extend_from_slice(&len.to_le_bytes());

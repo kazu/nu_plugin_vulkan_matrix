@@ -65,6 +65,10 @@ impl CustomValue for MatrixValue {
     }
 }
 
+pub(crate) fn q8_width(words: usize) -> usize {
+    words / 9 * 32
+}
+
 pub(crate) struct Resident {
     pub gpu: Arc<Gpu>,
     pub tensor: TensorHandle,
@@ -100,10 +104,14 @@ impl Resources {
             .checked_add(1)
             .ok_or_else(|| error("resource IDs exhausted", span))?;
         let device: Arc<str> = device.into();
+        let mut shape = tensor.shape().to_vec();
+        if dtype == "q8_0" {
+            shape[1] = q8_width(shape[1]);
+        }
         let value = MatrixValue {
             generation: self.generation,
             id,
-            shape: tensor.shape().to_vec(),
+            shape,
             dtype: dtype.into(),
             device: device.clone(),
         };
@@ -118,6 +126,16 @@ impl Resources {
         Ok(Value::custom(Box::new(value), span))
     }
     pub fn get(&self, value: &Value, span: Span) -> Result<Arc<Resident>, LabeledError> {
+        let held = self.lookup(value, span)?;
+        if held.tensor.dtype == <u32 as cubecl::CubeElement>::cube_type() {
+            return Err(error(
+                "use Q8_0 weights as the right operand of q8-multiply",
+                span,
+            ));
+        }
+        Ok(held)
+    }
+    pub(crate) fn lookup(&self, value: &Value, span: Span) -> Result<Arc<Resident>, LabeledError> {
         let value = value
             .as_custom_value()
             .ok()

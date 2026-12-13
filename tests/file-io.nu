@@ -34,6 +34,18 @@ def main [--device: string = 'd0'] {
         let single = [1.5 2.5 3.5] | vulkan matrix from-nu --device $device --dtype f32
         $single | vulkan matrix to-npy ($dir | path join 'f32.npy')
         check ((vulkan matrix from-npy ($dir | path join 'f32.npy') --device $device --shared | vulkan matrix into-nu) == [1.5 2.5 3.5]) 'f32 vector shared roundtrip'
+        let volume = $a | vulkan matrix reshape 2 1 3 | vulkan matrix transpose
+        let batch = $single | vulkan matrix reshape 1 1 3 1
+        for tensor in [$volume $batch] {
+            let file = $dir | path join $'($tensor.dtype)-tensor.npy'
+            $tensor | vulkan matrix to-npy $file
+            for share in [false true] {
+                let restored = vulkan matrix from-npy $file --device $device --shared=$share
+                check ($restored.shape == $tensor.shape) 'tensor NPY shape'
+                check ($restored.dtype == $tensor.dtype) 'tensor NPY dtype'
+                check (($restored | vulkan matrix into-nu) == ($tensor | vulkan matrix into-nu)) 'tensor NPY values'
+            }
+        }
         # A standard v1 file with an 80-byte header, not a page-sized header.
         let dict = "{'descr':'<f8','fortran_order':False,'shape':(1,),}"
         let ordinary = (0x[93 4e 55 4d 50 59 01 00 46 00] | bytes add --end ($dict | fill -w 69 -a l | encode utf-8) | bytes add --end 0x[0a 00 00 00 00 00 00 f8 3f])
@@ -42,6 +54,12 @@ def main [--device: string = 'd0'] {
         check (($relative | vulkan matrix into-nu) == [1.5]) 'ordinary 80-byte NPY header and Nu cwd'
         ($ordinary | bytes at 0..86) | save --raw ($dir | path join 'truncated.npy')
         check (try { vulkan matrix from-npy ($dir | path join 'truncated.npy') --device $device; false } catch { true }) 'truncated NPY is rejected'
+        # A leading zero must not hide an overflowing product of trailing strides.
+        let invalid = "{'descr':'<f8','fortran_order':False,'shape':(0,18446744073709551615,2),}"
+        let bad = $dir | path join 'invalid.npy'
+        (0x[93 4e 55 4d 50 59 01 00 76 00] | bytes add --end ($invalid | fill -w 117 -a l | encode utf-8) | bytes add --end 0x[0a]) | save --raw $bad
+        check (try { vulkan matrix from-npy $bad --device $device; false } catch { true }) 'invalid dimensions are rejected'
+        check (($a | vulkan matrix into-nu) == [[1.0 2.0 3.0] [4.0 5.0 6.0]]) 'malformed input keeps the plugin alive'
     } catch {|err|
         rm -rf $dir
         error make $err

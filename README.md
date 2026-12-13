@@ -8,6 +8,7 @@ A [Nushell][nushell] plugin for GPU matrix operations using Vulkan, with an inte
 
 ## Features
 
+- [Analyze tensors and generate text with a trained model in Nu pipelines](docs/tensors.md). Linux also supports chunked NPY input and output and loading named weights from Safetensors and GGUF.
 - Run matrix multiplication, elementwise operations, reshaping, and reductions on the GPU with operations similar to Nu's `matrix`.
 - Discrete GPUs generally start to show gains with matrices of about 512×512 or larger. Integrated GPUs can also be faster with smaller matrices.
 - Keep data on the GPU across a chain of operations. CPU-only processing is faster when transfers between memory and VRAM cost more than the time saved on computation.

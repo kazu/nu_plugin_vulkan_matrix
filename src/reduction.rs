@@ -83,6 +83,33 @@ pub fn mean(gpu: &Gpu, input: &TensorHandle) -> Result<TensorHandle> {
     )
 }
 
+pub(crate) fn softmax(gpu: &Gpu, input: &TensorHandle, axis: usize) -> Result<TensorHandle> {
+    use crate::elementwise::{Arithmetic, Operand, apply};
+    if input.shape().get(axis) == Some(&0) {
+        return Err("cannot compute softmax over an empty axis".into());
+    }
+    // Restore the reduced axis for broadcasting, without moving tensor data.
+    let broadcast = |mut t: TensorHandle| {
+        t.metadata.shape.insert(axis, 1);
+        t.metadata.strides.insert(axis, 0);
+        t
+    };
+    let weights = apply(
+        gpu,
+        input,
+        Operand::Tensor(&broadcast(max(gpu, input, Some(axis))?)),
+        Arithmetic::ExpDifference,
+        true,
+    )?;
+    apply(
+        gpu,
+        &weights,
+        Operand::Tensor(&broadcast(sum(gpu, &weights, Some(axis))?)),
+        Arithmetic::Normalize,
+        true,
+    )
+}
+
 fn reduce(
     gpu: &Gpu,
     input: &TensorHandle,

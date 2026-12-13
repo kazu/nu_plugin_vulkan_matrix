@@ -7,7 +7,7 @@ use cubek_matmul::{
 };
 use cubek_std::InputBinding;
 
-fn validate_inputs(gpu: &Gpu, lhs: &TensorHandle, rhs: &TensorHandle) -> Result<()> {
+fn validate_inputs(gpu: &Gpu, lhs: &TensorHandle, rhs: &TensorHandle, batched: bool) -> Result<()> {
     if lhs.dtype != rhs.dtype {
         return Err("multiply requires matching dtypes".into());
     }
@@ -17,7 +17,11 @@ fn validate_inputs(gpu: &Gpu, lhs: &TensorHandle, rhs: &TensorHandle) -> Result<
             return Err("matrix belongs to another device".into());
         }
         let rank = tensor.shape().len();
-        if !(1..=2).contains(&rank) || tensor.strides().len() != rank {
+        if batched {
+            if rank < 2 || tensor.strides().len() != rank {
+                return Err("bmm requires at least two dimensions and matching strides".into());
+            }
+        } else if !(1..=2).contains(&rank) || tensor.strides().len() != rank {
             return Err("multiply only supports 1D and 2D arrays".into());
         }
         let elements = if tensor.shape().contains(&0) {
@@ -62,7 +66,7 @@ fn validate_inputs(gpu: &Gpu, lhs: &TensorHandle, rhs: &TensorHandle) -> Result<
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn multiply(gpu: &Gpu, lhs: &TensorHandle, rhs: &TensorHandle) -> Result<TensorHandle> {
-    validate_inputs(gpu, lhs, rhs)?;
+    validate_inputs(gpu, lhs, rhs, false)?;
     let lhs_vector = lhs.shape().len() == 1;
     let rhs_vector = rhs.shape().len() == 1;
     let lhs_view;
@@ -115,6 +119,47 @@ pub fn multiply(gpu: &Gpu, lhs: &TensorHandle, rhs: &TensorHandle) -> Result<Ten
         out.metadata.shape.remove(0);
         out.metadata.strides.remove(0);
     }
+    Ok(out)
+}
+
+pub(crate) fn bmm(gpu: &Gpu, lhs: &TensorHandle, rhs: &TensorHandle) -> Result<TensorHandle> {
+    validate_inputs(gpu, lhs, rhs, true)?;
+    let rank = lhs.shape().len().max(rhs.shape().len());
+    let mut lhs = lhs.clone();
+    let mut rhs = rhs.clone();
+    for tensor in [&mut lhs, &mut rhs] {
+        while tensor.shape().len() < rank {
+            tensor.metadata.shape.insert(0, 1);
+            tensor.metadata.strides.insert(0, 0);
+        }
+    }
+    let k = lhs.shape()[rank - 1];
+    if k != rhs.shape()[rank - 2] {
+        return Err("inner dimensions do not match".into());
+    }
+    // CubeK broadcasts singleton batch axes using zero strides. Its max-based
+    // output shape would turn (0, 1) into 1, so resolve empty batches here.
+    let mut shape = Vec::with_capacity(rank);
+    for axis in 0..rank - 2 {
+        shape.push(match (lhs.shape()[axis], rhs.shape()[axis]) {
+            (1, n) | (n, 1) => n,
+            (a, b) if a == b => a,
+            _ => return Err("batch dimensions do not broadcast".into()),
+        });
+    }
+    shape.extend([lhs.shape()[rank - 2], rhs.shape()[rank - 1]]);
+    let size = crate::layout::count_elements(&shape)?;
+    let bytes = crate::layout::output_bytes(gpu, size, lhs.dtype.size())?;
+    if bytes == 0 {
+        let handle = gpu.client.empty(0);
+        return Ok(TensorHandle::new_contiguous(shape, handle, lhs.dtype));
+    }
+    if k == 0 {
+        return Ok(TensorHandle::zeros(&gpu.client, shape, lhs.dtype));
+    }
+    use cubek_matmul::multi_level::Strategy::SimpleUnit;
+    let strategy = Strategy::MultiLevel(SimpleUnit(Default::default()));
+    let (out, _) = launch_product(gpu, &lhs, &rhs, shape, &strategy)?;
     Ok(out)
 }
 

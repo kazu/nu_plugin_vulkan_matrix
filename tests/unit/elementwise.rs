@@ -45,6 +45,7 @@ fn generation_and_strided_arithmetic_match_ndarray() {
                 Arithmetic::Subtract => &array - &b,
                 Arithmetic::Multiply => &array * &b,
                 Arithmetic::Divide => &array / &b,
+                _ => unreachable!(),
             };
             let actual = download_array::<f64>(gpu, &result).unwrap();
             assert_eq!(actual.shape(), expected.shape());
@@ -140,6 +141,7 @@ fn ieee_values_are_not_narrowed_or_flushed() {
                         Arithmetic::Subtract => x - scalar as $t,
                         Arithmetic::Multiply => x * scalar as $t,
                         Arithmetic::Divide => x / scalar as $t,
+                        _ => unreachable!(),
                     };
                     assert!(
                         if expected.is_nan() {

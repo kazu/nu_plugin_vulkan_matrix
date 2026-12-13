@@ -11,11 +11,45 @@ pub(crate) enum Arithmetic {
     Subtract,
     Multiply,
     Divide,
+    Exp,
+    Sqrt,
+    Rsqrt,
+    Silu,
+    Gelu,
+    ExpDifference,
+    Normalize,
 }
 
 pub(crate) enum Operand<'a> {
     Tensor(&'a TensorHandle),
     Scalar(f64),
+}
+
+// GLSL.std.450 Exp is unavailable for doubles. In the representable range,
+// |x / 2048| < 0.367 and the degree-14 Taylor remainder is below 4e-19.
+#[cube]
+fn exponential<F: Float>(x: F, #[comptime] double: bool) -> F {
+    if double {
+        if x < F::new(-746.0_f32) {
+            F::new(0.0_f32)
+        } else if x > F::new(710.0_f32) {
+            F::cast_from(f32::reinterpret(0x7f80_0000u32))
+        } else {
+            let r = x / F::new(2048.0_f32);
+            let mut p = F::new(1.0_f32);
+            #[unroll]
+            for i in 0..14 {
+                p = F::new(1.0_f32) + r * p / (F::new(14.0_f32) - F::cast_from(i));
+            }
+            #[unroll]
+            for _i in 0..11 {
+                p = p * p;
+            }
+            p
+        }
+    } else {
+        F::exp(x)
+    }
 }
 
 #[cube(launch_unchecked, address_type = "dynamic")]
@@ -26,6 +60,7 @@ fn evaluate<F: Float>(
     scalar: InputScalar,
     #[comptime] scalar_rhs: bool,
     #[comptime] op: u8,
+    #[comptime] double: bool,
     #[define(F)] _dtype: ElemType,
 ) {
     let pos = ABSOLUTE_POS;
@@ -47,8 +82,45 @@ fn evaluate<F: Float>(
             x - y
         } else if op == 2 {
             x * y
-        } else {
+        } else if comptime!(op == Arithmetic::Divide as u8) {
             x / y
+        } else if comptime!(op == Arithmetic::Normalize as u8) {
+            // A NaN denominator must propagate to every entry of the row.
+            if y > F::new(0.0_f32) { x / y } else { y }
+        } else if comptime!(op == Arithmetic::Exp as u8) {
+            exponential::<F>(x, double)
+        } else if comptime!(op == Arithmetic::ExpDifference as u8) {
+            exponential::<F>(x - y, double)
+        } else if comptime!(op == Arithmetic::Sqrt as u8 || op == Arithmetic::Rsqrt as u8) {
+            // Some drivers produce infinity for negative double-precision inputs.
+            if x >= F::new(0.0_f32) {
+                let root = F::sqrt(x);
+                if comptime!(op == Arithmetic::Rsqrt as u8) {
+                    F::new(1.0_f32) / root
+                } else {
+                    root
+                }
+            } else {
+                F::cast_from(f32::reinterpret(0x7fc0_0000u32))
+            }
+        } else {
+            // tanh-GELU uses (1 + tanh(t)) / 2 = sigmoid(2t).
+            let z = if comptime!(op == Arithmetic::Gelu as u8) {
+                let a = F::cast_from(1.5957691216057308f64);
+                let b = F::cast_from(0.044715f64);
+                a * x * (F::new(1.0_f32) + b * x * x)
+            } else {
+                x
+            };
+            let e = exponential::<F>(-F::abs(z), double);
+            let numerator = if x == F::cast_from(f32::reinterpret(0xff80_0000u32)) {
+                F::new(-0.0_f32)
+            } else if z < F::new(0.0_f32) {
+                x * e
+            } else {
+                x
+            };
+            numerator / (F::new(1.0_f32) + e)
         };
     }
 }
@@ -120,6 +192,7 @@ pub(crate) fn apply(
                 InputScalar::new(scalar, a.dtype),
                 scalar_rhs,
                 op as u8,
+                a.dtype == f64::cube_type(),
                 a.dtype,
             );
         }
