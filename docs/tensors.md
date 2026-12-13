@@ -9,6 +9,8 @@ let x = [[1 2 3] [3 2 1]] | vulkan matrix from-nu --device d0 --dtype f32
 $x | vulkan matrix gather 0 [1 0] | vulkan matrix softmax | vulkan matrix into-nu
 ```
 
+Nu のリストに戻す `into-nu` は、再帰が深くなりすぎないよう最大64軸までに制限しています。これを超える場合は先に `vulkan matrix reshape --flatten` で1次元にしてください。
+
 ## 演算を組み合わせる
 
 以下の名前はすべて `vulkan matrix` に続けて指定します。軸と添字は 0 始まりです。
@@ -39,9 +41,20 @@ nu examples/generate.nu $dir 'Once upon a time' --tokens 8 --device d0
 
 この入力では `Once upon a time, there was a little girl` と生成します。これは英語の短い物語を学習した 5 層、最大 512 トークンのモデルを使う例です。別のモデルを使うには、そのモデルの構成と語彙に合わせて Nu 側を変更してください。
 
-[層の処理](../examples/layers.nu) は RMSNorm、RoPE、因果マスク付きのグループ化クエリアテンション、SwiGLU を組み合わせています。[生成ループ](../examples/transformer.nu) はプロンプトをまとめて計算し、その後は各層のキーと値を GPU 上に保持して 1 トークンずつ処理します。通常は次のトークンの添字だけを読み戻します。診断用の `--trace` は全出力スコアを取得します。
+[層の処理](../examples/layers.nu) は RMSNorm、RoPE、因果マスク付きのグループ化クエリアテンション、SwiGLU を組み合わせています。[生成ループ](../examples/transformer.nu) はプロンプトをまとめて計算し、その後は各層のキーと値を GPU 上に保持して 1 トークンずつ処理します。通常は次のトークンの添字だけを読み戻します。`transformer generate` に `--trace` を付けると、戻り値の `logits` に各ステップの全出力スコアが入ります。
 
-[重みの読み込み](../examples/stories.nu) の `--on-demand` は層を使うたびに読み込みます。全層を保持する場合より転送が増えます。[チェックポイントの例](../tests/checkpoint.nu) は、同じ重みを使って途中のキーと値をファイルから復元し、続きの出力を一括計算と照合します。
+[重みの読み込み](../examples/stories.nu) で `stories load-model` に `--on-demand` を付けると、層を使うたびに重みを読み込みます。全層を保持する場合より転送が増えます。[チェックポイントの例](../tests/checkpoint.nu) は、同じ重みを使って途中のキーと値をファイルから復元し、続きの出力を一括計算と照合します。
+
+上のスクリプトを呼び出す代わりに、Nu のモジュールを直接使うと両方のオプションを指定できます。
+
+```nu
+use examples/stories.nu
+use examples/transformer.nu
+let model = stories load-model $dir d0 --on-demand
+transformer generate $model 'Once upon a time' 8 --trace | get logits | length
+```
+
+`transformer forward` に渡す履歴は空のリストか、全層で同じ履歴長のキーと値の組です。入力と合わせて最大512トークンです。
 
 ## ファイルを分割して集計する
 
@@ -59,7 +72,11 @@ vulkan matrix npy-chunks $path --rows 64
 
 `npy-chunks` は位置と行数だけの表を返します。65,536 区間を超える場合は `--limit` と `--start` で表を分けてください。`--prefetch` は次の区間を OS に先読み要求します。効果はキャッシュの状態やストレージによって変わります。
 
+Linux の [並行読込の計測例](../validation/benches/overlap.nu) は `nu validation/benches/overlap.nu --device d1` で実行できます。次の NPY ファイルを `open --raw | bytes length` で読み、OS のページキャッシュに載せる間に、別の行列の積と集計を行います。単一スレッドと2スレッドで読込開始時のキャッシュを空にして比較します。計測には `fadvise`、`fincore` と、プロセスごとの `drm-engine-gfx` を取得できる GPU が必要です。`overlap_lower_ns` は読込処理と GPU 稼働時間が重なる長さの下限です。SSD の実転送時間や `--prefetch` 単独の効果は測っていません。
+
 `to-npy` の `--start` と `--total` で先頭軸に沿って順に書き込めます。途中のデータと確定行数は出力先に `.partial` を付けたディレクトリに保存され、最後の区間を書き終えると指定したパスに公開されます。同じ出力への書き手は一つにしてください。再開時は `npy-progress` が返す次の行から、同じ型・形状・総行数で続けます。完了後と未開始時は 0 を返します。[分割出力と再開の例](../tests/regions.nu) も参照してください。
+
+公開直後に中断し、`.partial` に管理情報が残った場合も `npy-progress` は 0 です。既存の出力を新しい内容で置き換えるときは `--force --start 0` で始めます。`.partial` はプラグイン専用です。処理中に中身を変更したり、作業ファイルを別名でリンクしたりしないでください。
 
 ## 名前を指定して重みを読み込む
 

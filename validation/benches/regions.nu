@@ -1,6 +1,7 @@
 # Run with the plugin registered in an isolated Nu environment on Linux.
 plugin use vulkan_matrix
 use std/assert
+use drm.nu
 
 const side = 4096
 
@@ -83,8 +84,7 @@ def main [--blocks: int = 128, --rounds: int = 3] {
     let pid = plugin list | where name == vulkan_matrix | first | get pid
     let warm = vulkan matrix zeros $side $side --device d1 --dtype f32
     assert equal ($warm | vulkan matrix sum) 0.0
-    let fd = (glob $'/proc/($pid)/fdinfo/*'
-        | where {|f| open --raw $f | lines | any {str starts-with 'drm-resident-vram:'} } | first)
+    let fd = drm $'/proc/($pid)/fdinfo' 'drm-resident-vram:'
     let monitor = {pid: $pid, fd: $fd}
     print ({gpu: $gpu, payload: (($blocks * $side + 3) * $side * 4), initial: (sample $monitor)} | to nuon)
     let dir = mktemp -d -p /var/tmp vulkan-rows-XXXXXXXX

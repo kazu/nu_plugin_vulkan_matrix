@@ -3,6 +3,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     ops::Range,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 
@@ -13,11 +14,37 @@ fn staging(path: &Path) -> PathBuf {
 }
 
 pub(crate) fn progress(path: &Path) -> Result<usize> {
-    let dir = staging(path);
+    Ok(pending(path, &staging(path))?.unwrap_or(0))
+}
+
+// Publication can precede removal of the staging link, cursor or directory.
+// A cursor alone must never authorize another write to the published inode.
+fn pending(path: &Path, dir: &Path) -> Result<Option<usize>> {
     if !dir.try_exists()? {
-        return Ok(0);
+        return Ok(None);
     }
-    Ok(fs::read_to_string(dir.join("rows"))?.parse()?)
+    if !dir.symlink_metadata()?.is_dir() {
+        return Err("expected a staging directory".into());
+    }
+    let data = dir.join("data.npy");
+    let meta = match data.symlink_metadata() {
+        Ok(meta) if meta.is_file() => meta,
+        Ok(_) => return Err("expected a regular staging file".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && path.is_file() => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    if let Ok(dst) = path.metadata()
+        && (dst.dev(), dst.ino()) == (meta.dev(), meta.ino())
+    {
+        if path.is_symlink() {
+            return Err("output points into the staging directory".into());
+        }
+        return Ok(None);
+    }
+    if meta.nlink() != 1 {
+        return Err("staging file has other hard links".into());
+    }
+    Ok(Some(fs::read_to_string(dir.join("rows"))?.parse()?))
 }
 
 pub(super) fn write(
@@ -46,10 +73,24 @@ pub(super) fn write(
     if !force && path.try_exists()? {
         return Err("output already exists".into());
     }
-    if remaining.start != progress(path)? {
+    let cursor = pending(path, &dir)?;
+    if remaining.start != cursor.unwrap_or(0) {
         return Err("start must equal the number of committed rows".into());
     }
-    if !dir.try_exists()? {
+    if cursor.is_none() {
+        if dir.try_exists()? {
+            // Only an explicit restart can discard published staging metadata.
+            let rows = dir.join("rows");
+            if rows.try_exists()? {
+                fs::read_to_string(&rows)?.parse::<usize>()?;
+            }
+            for entry in [&data, &rows] {
+                if entry.try_exists()? {
+                    fs::remove_file(entry)?;
+                }
+            }
+            fs::remove_dir(&dir)?;
+        }
         // Publish both files together. Preallocate only the logical extent.
         let stage = tempfile::tempdir_in(parent)?;
         let mut file = File::create(stage.path().join("data.npy"))?;
@@ -63,7 +104,11 @@ pub(super) fn write(
         fs::rename(stage.path(), &dir)?;
         File::open(parent)?.sync_all()?;
     }
-    let mut file = OpenOptions::new().read(true).write(true).open(&data)?;
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&data)?;
     let mut existing = vec![0; header.len()];
     file.read_exact(&mut existing)?;
     if existing != header || file.metadata()?.len() != end as u64 {

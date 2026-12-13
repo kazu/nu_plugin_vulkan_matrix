@@ -1,9 +1,16 @@
 plugin use vulkan_matrix
 use std/assert
+use ../validation/benches/drm.nu
 
 def main [--device: string = 'd0'] {
     let dir = mktemp -d
     try {
+        let counter = 'drm-resident-vram:'
+        assert error { drm $dir $counter }
+        $counter | save ($dir | path join fd1)
+        assert equal (drm $dir $counter) ($dir | path join fd1)
+        $counter | save ($dir | path join fd2)
+        assert error { drm $dir $counter }
         let src = $dir | path join src.npy
         let dst = $dir | path join dst.npy
         # Calling the same plugin with an open output stream retains workers.
@@ -52,6 +59,28 @@ def main [--device: string = 'd0'] {
         } | math sum)
         assert equal ($partial + ($first | vulkan matrix sum)) ($matrix | vulkan matrix sum)
         assert equal (vulkan matrix from-npy $dst --device $device | vulkan matrix into-nu) ($matrix | vulkan matrix into-nu)
+        let alias = $dir | path join alias.npy
+        let temp = $alias + '.partial'
+        mkdir $temp
+        '2' | save ($temp | path join rows)
+        let data = $temp | path join data.npy
+        for flags in [[] [-s]] {
+            ^ln ...$flags $dst $data
+            assert error { $first | vulkan matrix to-npy $alias --start 2 --total 5 }
+            rm $data
+        }
+        assert equal (vulkan matrix from-npy $dst --device $device | vulkan matrix into-nu) ($matrix | vulkan matrix into-nu)
+        # A stop after publishing can leave the staging link, rows or an empty directory.
+        let stage = $dst + '.partial'
+        mkdir $stage
+        '2' | save ($stage | path join rows)
+        ^ln $dst ($stage | path join data.npy)
+        assert equal (vulkan matrix npy-progress $dst) 0
+        assert error { $first | vulkan matrix to-npy $dst --start 2 --total 5 --force }
+        rm ($stage | path join data.npy)
+        assert equal (vulkan matrix npy-progress $dst) 0
+        rm ($stage | path join rows)
+        assert equal (vulkan matrix npy-progress $dst) 0
         assert error { $first | vulkan matrix to-npy $dst --start 0 --total 2 }
         $first | vulkan matrix transpose | vulkan matrix to-npy $dst --start 0 --total 3 --force
         assert equal (vulkan matrix from-npy $dst --device $device | vulkan matrix into-nu) [[1.0 4.0] [2.0 5.0] [3.0 6.0]]
