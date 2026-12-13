@@ -31,8 +31,7 @@ def main [--device: string = 'd1', --rounds: int = 3] {
                 let elapsed = ((date now) - $start) | into int
                 assert equal $result.0.value 68719476736.0
                 assert equal $result.1.value (do $resident)
-                let next = vulkan matrix from-npy $path --device $device
-                assert equal ($next | vulkan matrix sum) 16777216.0
+                assert equal (vulkan matrix from-npy $path --device $device | vulkan matrix sum) 16777216.0
                 # GPU busy time and the read interval fit inside elapsed time.
                 # Any excess is a lower bound on their intersection.
                 print ({

@@ -51,6 +51,8 @@ def main [--device: string = 'd0'] {
         assert error { $first | vulkan matrix to-npy $dst --start 2 --total 6 }
         assert error { [[1 2 3]] | vulkan matrix from-nu --device $device | vulkan matrix to-npy $dst --start 2 --total 5 }
         assert error { $first | vulkan matrix transpose | vulkan matrix to-npy $dst --start 2 --total 5 }
+        # Interrupt progress replacement before the cursor rename.
+        '4' | save (($dst + '.partial') | path join rows.next)
         let start = vulkan matrix npy-progress $dst
         let partial = (vulkan matrix npy-chunks $src --start $start --rows 2 | each {|chunk|
             let part = vulkan matrix from-npy $src --device $device --start $chunk.start --rows $chunk.rows --prefetch
@@ -59,6 +61,9 @@ def main [--device: string = 'd0'] {
         } | math sum)
         assert equal ($partial + ($first | vulkan matrix sum)) ($matrix | vulkan matrix sum)
         assert equal (vulkan matrix from-npy $dst --device $device | vulkan matrix into-nu) ($matrix | vulkan matrix into-nu)
+        assert equal (vulkan matrix npy-progress $dst) 0
+        assert (not (($dst + '.partial') | path exists))
+        $matrix | vulkan matrix to-npy $dst --start 0 --total 5 --force
         let alias = $dir | path join alias.npy
         let temp = $alias + '.partial'
         mkdir $temp

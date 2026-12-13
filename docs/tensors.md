@@ -9,7 +9,7 @@ let x = [[1 2 3] [3 2 1]] | vulkan matrix from-nu --device d0 --dtype f32
 $x | vulkan matrix gather 0 [1 0] | vulkan matrix softmax | vulkan matrix into-nu
 ```
 
-Nu のリストに戻す `into-nu` は、再帰が深くなりすぎないよう最大64軸までに制限しています。これを超える場合は先に `vulkan matrix reshape --flatten` で1次元にしてください。
+Nu のリストに戻す `into-nu` は、再帰が深くなりすぎないよう最大64軸までに制限しています。これを超える場合は、NPY の読み込み直後など行優先の連続配置の状態で `vulkan matrix reshape --flatten` で1次元にしてください。
 
 ## 演算を組み合わせる
 

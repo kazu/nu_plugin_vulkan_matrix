@@ -45,8 +45,7 @@ fn project(x: &Tensor<f32>, w: &Tensor<u32>, out: &mut Tensor<f32>) {
                     let byte = (word >> ((i as u32) * 8)) & 255u32;
                     let q = ((byte ^ 128u32) as i32) - 128;
                     let col = b * 32 + group * 4 + i;
-                    let weight = (q as f32) * scale;
-                    dot += x[row * x.stride(0) + col * x.stride(1)] * weight;
+                    dot += x[row * x.stride(0) + col * x.stride(1)] * ((q as f32) * scale);
                 }
             }
             sum += dot;

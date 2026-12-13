@@ -77,6 +77,11 @@ pub(super) fn write(
     if remaining.start != cursor.unwrap_or(0) {
         return Err("start must equal the number of committed rows".into());
     }
+    // The single writer can restart after a stop before the cursor rename.
+    let replacement = dir.join("rows.next");
+    if cursor.is_some() && replacement.try_exists()? {
+        fs::remove_file(&replacement)?;
+    }
     if cursor.is_none() {
         if dir.try_exists()? {
             // Only an explicit restart can discard published staging metadata.
@@ -119,10 +124,10 @@ pub(super) fn write(
     file.sync_all()?;
     // A failed final publish leaves the last interval available for retry.
     if next < remaining.end {
-        let mut cursor = tempfile::NamedTempFile::new_in(&dir)?;
+        let mut cursor = File::create_new(&replacement)?;
         write!(cursor, "{next}")?;
-        cursor.as_file().sync_all()?;
-        cursor.persist(dir.join("rows"))?;
+        cursor.sync_all()?;
+        fs::rename(replacement, dir.join("rows"))?;
         File::open(&dir)?.sync_all()?;
     } else {
         if force {
