@@ -2,6 +2,10 @@ use super::count_elements;
 use crate::gpu::{Gpu, Result};
 use cubecl::{bytes::Bytes, prelude::*, std::tensor::TensorHandle};
 
+fn axis_len(input: &TensorHandle, axis: usize) -> Result<usize> {
+    Ok(*input.shape().get(axis).ok_or("axis out of bounds")?)
+}
+
 pub(crate) fn slice(
     gpu: &Gpu,
     input: &TensorHandle,
@@ -9,7 +13,7 @@ pub(crate) fn slice(
     start: usize,
     end: usize,
 ) -> Result<TensorHandle> {
-    if start > end || end > *input.shape().get(axis).ok_or("axis out of bounds")? {
+    if start > end || end > axis_len(input, axis)? {
         return Err("slice requires 0 <= start <= end <= axis length".into());
     }
     dispatch(gpu, input, axis, start, end - start, None, None)
@@ -21,7 +25,7 @@ pub(crate) fn gather(
     axis: usize,
     indices: Vec<u32>,
 ) -> Result<TensorHandle> {
-    let len = *input.shape().get(axis).ok_or("axis out of bounds")?;
+    let len = axis_len(input, axis)?;
     if indices.iter().any(|&i| i as usize >= len) {
         return Err("gather index out of bounds".into());
     }
@@ -40,7 +44,7 @@ pub(crate) fn concat(
     if rhs.dtype != input.dtype {
         return Err("concat requires matching dtypes".into());
     }
-    let len = *input.shape().get(axis).ok_or("axis out of bounds")?;
+    let len = axis_len(input, axis)?;
     if input.shape().len() != rhs.shape().len()
         || (0..input.shape().len()).any(|i| i != axis && input.shape()[i] != rhs.shape()[i])
     {
@@ -48,13 +52,11 @@ pub(crate) fn concat(
     }
     let other = rhs.shape()[axis];
     // Avoid binding an empty operand to a nonempty dispatch.
-    if len == 0 {
-        return slice(gpu, rhs, axis, 0, other);
-    }
-    if other == 0 {
-        return slice(gpu, input, axis, 0, len);
-    }
     let total = len.checked_add(other).ok_or("concat length overflow")?;
+    if len == 0 || other == 0 {
+        let source = if len == 0 { rhs } else { input };
+        return slice(gpu, source, axis, 0, total);
+    }
     dispatch(gpu, input, axis, 0, total, Some(rhs), None)
 }
 

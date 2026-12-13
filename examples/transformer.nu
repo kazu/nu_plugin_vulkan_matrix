@@ -12,8 +12,7 @@ export def forward [model: record, input: list<int>, cache: list] {
         let w = if ($model.on_demand? | default false) { do $item.item } else { $item.item }
         let h = $x | rmsnorm $w.rms_att
         let project = {|weight heads|
-            $h | project $weight
-            | vulkan matrix reshape $n $heads 8
+            $h | project $weight | vulkan matrix reshape $n $heads 8
         }
         let query = do $project $w.wq 8 | rope $angles
         let k = do $project $w.wk 4 | rope $angles
@@ -34,8 +33,7 @@ export def forward [model: record, input: list<int>, cache: list] {
     }
     let last = if $n == 1 { $x } else { $x | vulkan matrix slice 0 ($n - 1) $n }
     let logits = ($last | rmsnorm $model.rms_final
-        | vulkan matrix bmm ($model.embedding | vulkan matrix transpose)
-        | vulkan matrix reshape 512)
+        | project $model.embedding | vulkan matrix reshape 512)
     {cache: $updated, logits: $logits}
 }
 

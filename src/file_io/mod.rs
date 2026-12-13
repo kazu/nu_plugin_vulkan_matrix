@@ -89,17 +89,14 @@ pub(crate) fn load_layout(
                     .get_resource::<WgpuServer<AutoCompiler>>(handle.clone())?;
                 let resource = resource.resource();
                 let end = end as u64;
+                let base = base as u64;
+                let (size, bind) = if shared {
+                    (resource.buffer.size(), offset)
+                } else {
+                    (end - base, 0)
+                };
+                let imported = import::Imported::region(&ctx, file, size, bind, false, end, base)?;
                 if shared {
-                    let size = resource.buffer.size();
-                    let imported = import::Imported::region(
-                        &ctx,
-                        file,
-                        size,
-                        offset,
-                        false,
-                        end,
-                        base as u64,
-                    )?;
                     let address = imported.address;
                     let raw = unsafe {
                         wgpu::hal::vulkan::Buffer::from_raw_externally_owned(
@@ -126,15 +123,6 @@ pub(crate) fn load_layout(
                         },
                     )??;
                 } else {
-                    let imported = import::Imported::region(
-                        &ctx,
-                        file,
-                        end - base as u64,
-                        0,
-                        false,
-                        end,
-                        base as u64,
-                    )?;
                     cubecl::future::block_on(gpu.client.sync_buffers([&handle]))?;
                     let raw = unsafe { resource.buffer.as_hal::<wgpu::hal::api::Vulkan>() }
                         .ok_or("Vulkan buffer required")?;
@@ -174,7 +162,7 @@ pub(crate) fn save_region(
                 let mut shape = input.shape().to_vec();
                 if let Some((start, total)) = region {
                     let rows = *shape.first().ok_or("expected a row axis")?;
-                    if rows == 0 || start >= total || rows > total - start {
+                    if !format::valid_rows(start, rows, total) {
                         return Err("output rows exceed the specified total".into());
                     }
                     shape[0] = total;

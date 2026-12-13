@@ -69,15 +69,8 @@ pub(super) fn write(
     if existing != header || file.metadata()?.len() != end as u64 {
         return Err("partial output has a different shape, dtype or length".into());
     }
-    write_tensor(
-        gpu,
-        ctx,
-        tensor,
-        &file,
-        ctx.mapping_base(offset)?,
-        offset,
-        rows * width,
-    )?;
+    let base = ctx.mapping_base(offset)?;
+    write_tensor(gpu, ctx, tensor, &file, base, offset, rows * width)?;
     file.sync_all()?;
     // A failed final publish leaves the last interval available for retry.
     if next < remaining.end {

@@ -83,6 +83,5 @@ export def project [weight: any] {
 export def ffn [w1: any, w2: any, w3: any] {
     let x = $in
     let gate = $x | project $w1 | vulkan matrix silu
-    let up = $x | project $w3
-    $gate * $up | project $w2
+    $gate * ($x | project $w3) | project $w2
 }

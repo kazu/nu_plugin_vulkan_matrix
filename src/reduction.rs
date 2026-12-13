@@ -89,25 +89,15 @@ pub(crate) fn softmax(gpu: &Gpu, input: &TensorHandle, axis: usize) -> Result<Te
         return Err("cannot compute softmax over an empty axis".into());
     }
     // Restore the reduced axis for broadcasting, without moving tensor data.
-    let broadcast = |mut t: TensorHandle| {
+    let broadcast = |x: &TensorHandle, mut t: TensorHandle, op| {
         t.metadata.shape.insert(axis, 1);
         t.metadata.strides.insert(axis, 0);
-        t
+        apply(gpu, x, Operand::Tensor(&t), op, true)
     };
-    let weights = apply(
-        gpu,
-        input,
-        Operand::Tensor(&broadcast(max(gpu, input, Some(axis))?)),
-        Arithmetic::ExpDifference,
-        true,
-    )?;
-    apply(
-        gpu,
-        &weights,
-        Operand::Tensor(&broadcast(sum(gpu, &weights, Some(axis))?)),
-        Arithmetic::Normalize,
-        true,
-    )
+    let peak = max(gpu, input, Some(axis))?;
+    let weights = broadcast(input, peak, Arithmetic::ExpDifference)?;
+    let total = sum(gpu, &weights, Some(axis))?;
+    broadcast(&weights, total, Arithmetic::Normalize)
 }
 
 fn reduce(

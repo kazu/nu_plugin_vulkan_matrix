@@ -12,10 +12,14 @@ pub(crate) struct Layout {
     pub bytes: usize,
 }
 
+pub(super) fn valid_rows(start: usize, rows: usize, total: usize) -> bool {
+    rows > 0 && start < total && rows <= total - start
+}
+
 impl Layout {
     pub(super) fn rows(mut self, start: usize, rows: usize) -> Result<Self> {
         let total = self.shape[0];
-        if rows == 0 || start >= total || rows > total - start {
+        if !valid_rows(start, rows, total) {
             return Err("requested rows exceed the nonempty array range".into());
         }
         // read() checked the whole nonempty extent, including its file offset.
@@ -25,6 +29,14 @@ impl Layout {
         self.shape[0] = rows;
         Ok(self)
     }
+}
+
+fn header_size(size: Option<usize>) -> Result<usize> {
+    let total = size.ok_or("header size overflow")?;
+    if total > MAX_HEADER_BYTES {
+        return Err(".npy header exceeds 64 KiB".into());
+    }
+    Ok(total)
 }
 
 pub(super) fn read(file: &mut File) -> Result<Layout> {
@@ -44,10 +56,7 @@ pub(super) fn read(file: &mut File) -> Result<Layout> {
         ),
         _ => return Err("unsupported .npy version".into()),
     };
-    let total = start.checked_add(len).ok_or("header size overflow")?;
-    if total > MAX_HEADER_BYTES {
-        return Err(".npy header exceeds 64 KiB".into());
-    }
+    let total = header_size(start.checked_add(len))?;
     file.seek(SeekFrom::Start(0))?;
     let mut encoded = vec![0; total];
     file.read_exact(&mut encoded)?;
@@ -136,14 +145,8 @@ pub(super) fn header(shape: &[usize], dtype: ElemType, alignment: usize) -> Resu
         .collect::<Vec<_>>()
         .join(", ");
     let dict = format!("{{'descr': '{descr}', 'fortran_order': False, 'shape': ({dims},), }}");
-    let total = dict
-        .len()
-        .checked_add(13)
-        .and_then(|n| n.checked_next_multiple_of(alignment.max(64)))
-        .ok_or("header size overflow")?;
-    if total > MAX_HEADER_BYTES {
-        return Err(".npy header exceeds 64 KiB".into());
-    }
+    let size = dict.len().checked_add(13);
+    let total = header_size(size.and_then(|n| n.checked_next_multiple_of(alignment.max(64))))?;
     let len = u32::try_from(total - 12)?;
     let mut out = b"\x93NUMPY\x02\x00".to_vec();
     out.extend_from_slice(&len.to_le_bytes());

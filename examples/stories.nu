@@ -62,10 +62,10 @@ export def load-model [dir: path, device: string, --q8: path, --on-demand]: noth
     }
     let cache = prepare-weights $dir
     let load = {|i|
-        $shapes | items {|name, _|
+        $shapes | items {|name, dims|
             let weight = if $q8 != null and $name in [wq wk wv wo w1 w3] {
                 let w = vulkan matrix from-gguf $q8 $'($i)-($name)' --device $device
-                if $w.dtype != q8_0 or $w.shape != ($shapes | get $name) {
+                if $w.dtype != q8_0 or $w.shape != $dims {
                     error make {msg: $'Unexpected Q8_0 projection ($i)-($name)'}
                 }
                 $w

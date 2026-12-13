@@ -23,9 +23,8 @@ def sample [monitor: record] {
     {plugin: $plugin, shell: $shell, vram: $vram}
 }
 
-def prepare [path: path, blocks: int, monitor: record] {
+def prepare [path: path, blocks: int, monitor: record, zeros: any] {
     let total = $blocks * $side + 3
-    let zeros = vulkan matrix zeros $side $side --device d1 --dtype f32
     for i in 0..$blocks {
         let chunk = if $i == $blocks {
             vulkan matrix zeros 3 $side --device d1 --dtype f32
@@ -91,7 +90,7 @@ def main [--blocks: int = 128, --rounds: int = 3] {
     let dir = mktemp -d -p /var/tmp vulkan-rows-XXXXXXXX
     let path = $dir | path join data.npy
     try {
-        prepare $path $blocks $monitor
+        prepare $path $blocks $monitor $warm
         # Exercise the partial tail reduction once before the timed scans.
         let tail = vulkan matrix from-npy $path --device d1 --start ($side * $blocks) --rows 3
         assert equal ($tail | vulkan matrix sum) ((3 * $side * (2 ** ($blocks mod 8))) | into float)

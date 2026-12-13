@@ -93,11 +93,10 @@ pub(super) fn read(data: &[u8], name: &str) -> Result<Weight> {
             return Err("GGUF tensor rank must be between one and four".into());
         }
         // GGUF stores the fastest-changing dimension first.
-        let mut shape = Vec::with_capacity(rank as usize);
-        for _ in 0..rank {
-            shape.push(header.length()?);
+        let mut shape = vec![0; rank as usize];
+        for dim in shape.iter_mut().rev() {
+            *dim = header.length()?;
         }
-        shape.reverse();
         let kind = header.word()?;
         let offset = header.length()?;
         let (block, bytes) = match kind {

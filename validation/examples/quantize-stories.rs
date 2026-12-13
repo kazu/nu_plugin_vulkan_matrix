@@ -26,6 +26,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     header.extend(3u32.to_le_bytes());
     header.extend((tensors.clone().count() as u64).to_le_bytes());
     header.extend(0u64.to_le_bytes());
+    let padded = |rows: u64| (rows * 68).next_multiple_of(32);
     let mut offset = 0u64;
     for (name, rows) in tensors.clone() {
         header.extend((name.len() as u64).to_le_bytes());
@@ -35,7 +36,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         header.extend(rows.to_le_bytes());
         header.extend(8u32.to_le_bytes());
         header.extend(offset.to_le_bytes());
-        offset += (rows * 68).next_multiple_of(32);
+        offset += padded(rows);
     }
     header.resize(header.len().next_multiple_of(32), 0);
     let mut writer = BufWriter::new(File::create_new(output)?);
@@ -66,8 +67,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             writer.write_all(&d.to_le_bytes())?;
             writer.write_all(&block.map(|x| (x * inv).round() as i8 as u8))?;
         }
-        let bytes = rows * 68;
-        writer.write_all(&[0; 32][..(bytes.next_multiple_of(32) - bytes) as usize])?;
+        writer.write_all(&[0; 32][..(padded(rows) - rows * 68) as usize])?;
     }
     writer.flush()?;
     Ok(())

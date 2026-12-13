@@ -10,18 +10,14 @@ pub(super) fn pack(gpu: &Gpu, shape: &[usize], data: &[u8]) -> GpuResult<TensorH
     };
     // FromWeights::load passes the exact range validated by gguf::read:
     // nonempty rows of complete 32-weight blocks, each occupying 34 bytes.
-    let blocks = data.len() / 34;
-    let bytes = blocks.checked_mul(36).ok_or("packed size overflow")?;
+    let bytes = data.len() / 34 * 36;
     if bytes as u64 > gpu.client.properties().memory.max_page_size {
         return Err("packed weights exceed the device allocation limit".into());
     }
     let mut packed = Vec::with_capacity(bytes);
     for block in data.chunks_exact(34) {
-        packed.extend_from_slice(
-            &half::f16::from_le_bytes([block[0], block[1]])
-                .to_f32()
-                .to_le_bytes(),
-        );
+        let scale = half::f16::from_le_bytes([block[0], block[1]]);
+        packed.extend_from_slice(&scale.to_f32().to_le_bytes());
         packed.extend_from_slice(&block[2..]);
     }
     Ok(TensorHandle::new_contiguous(

@@ -63,9 +63,7 @@ impl SimplePluginCommand for FromWeights {
         call: &EvaluatedCall,
         _input: &Value,
     ) -> Result<Value, LabeledError> {
-        let device: String = call
-            .get_flag("device")?
-            .ok_or_else(|| error("--device is required; select dN or iN", call.head))?;
+        let device = required_device(call)?;
         let gpu = plugin.device(&device, call.head)?;
         let file = File::open(file_commands::path(engine, call)?)
             .map_err(|e| error(e.to_string(), call.head))?;

@@ -7,6 +7,11 @@ use cubek_matmul::{
 };
 use cubek_std::InputBinding;
 
+fn simple_unit() -> Strategy {
+    use cubek_matmul::multi_level::Strategy::SimpleUnit;
+    Strategy::MultiLevel(SimpleUnit(Default::default()))
+}
+
 fn validate_inputs(gpu: &Gpu, lhs: &TensorHandle, rhs: &TensorHandle, batched: bool) -> Result<()> {
     if lhs.dtype != rhs.dtype {
         return Err("multiply requires matching dtypes".into());
@@ -96,21 +101,11 @@ pub fn multiply(gpu: &Gpu, lhs: &TensorHandle, rhs: &TensorHandle) -> Result<Ten
     if lhs.shape()[1] != rhs.shape()[0] {
         return Err("inner dimensions do not match".into());
     }
-    let bytes = lhs.shape()[0]
+    let size = lhs.shape()[0]
         .checked_mul(rhs.shape()[1])
-        .and_then(|n| n.checked_mul(lhs.dtype.size()))
         .ok_or("output size overflow")?;
-    if bytes as u64 > gpu.client.properties().memory.max_page_size {
-        return Err("output exceeds the device allocation limit".into());
-    }
-    let (mut out, _) = launch_multiply(
-        gpu,
-        lhs,
-        rhs,
-        &Strategy::MultiLevel(cubek_matmul::multi_level::Strategy::SimpleUnit(
-            Default::default(),
-        )),
-    )?;
+    crate::layout::output_bytes(gpu, size, lhs.dtype.size())?;
+    let (mut out, _) = launch_multiply(gpu, lhs, rhs, &simple_unit())?;
     if rhs_vector {
         out.metadata.shape.remove(1);
         out.metadata.strides.remove(1);
@@ -157,9 +152,7 @@ pub(crate) fn bmm(gpu: &Gpu, lhs: &TensorHandle, rhs: &TensorHandle) -> Result<T
     if k == 0 {
         return Ok(TensorHandle::zeros(&gpu.client, shape, lhs.dtype));
     }
-    use cubek_matmul::multi_level::Strategy::SimpleUnit;
-    let strategy = Strategy::MultiLevel(SimpleUnit(Default::default()));
-    let (out, _) = launch_product(gpu, &lhs, &rhs, shape, &strategy)?;
+    let (out, _) = launch_product(gpu, &lhs, &rhs, shape, &simple_unit())?;
     Ok(out)
 }
 

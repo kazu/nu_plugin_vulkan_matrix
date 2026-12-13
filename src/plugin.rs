@@ -370,9 +370,7 @@ impl SimplePluginCommand for LayoutCommand {
                 dims.push(dims[0]);
             }
             let shape: Vec<usize> = dims.iter().map(|&n| n as usize).collect();
-            let device: String = call
-                .get_flag("device")?
-                .ok_or_else(|| error("--device is required; select dN or iN", call.head))?;
+            let device = required_device(call)?;
             let dtype = call
                 .get_flag::<String>("dtype")?
                 .unwrap_or_else(|| "f64".into());
@@ -386,11 +384,7 @@ impl SimplePluginCommand for LayoutCommand {
             .map_err(|e| error(e.to_string(), call.head))?;
             return plugin.register(engine, gpu, tensor, &device, &dtype, call.head);
         }
-        let held = plugin
-            .resources
-            .lock()
-            .map_err(|e| error(e.to_string(), call.head))?
-            .get(input, call.head)?;
+        let held = plugin.held(input, call.head)?;
         let tensor = if matches!(self, Self::Transpose) {
             crate::layout::transpose(&held.tensor)
         } else {
@@ -421,6 +415,11 @@ impl SimplePluginCommand for LayoutCommand {
             call.head,
         )
     }
+}
+
+fn required_device(call: &EvaluatedCall) -> Result<String, LabeledError> {
+    call.get_flag("device")?
+        .ok_or_else(|| error("--device is required; select dN or iN", call.head))
 }
 
 fn describe_dtype(tensor: &cubecl::std::tensor::TensorHandle) -> &'static str {
@@ -475,11 +474,7 @@ impl SimplePluginCommand for ReductionCommand {
         call: &EvaluatedCall,
         input: &Value,
     ) -> Result<Value, LabeledError> {
-        let a = plugin
-            .resources
-            .lock()
-            .map_err(|e| error(e.to_string(), call.head))?
-            .get(input, call.head)?;
+        let a = plugin.held(input, call.head)?;
         let axis = call.get_flag::<i64>("axis")?.map(|axis| axis as usize);
         let tensor = match self {
             Self::Sum => crate::reduction::sum(&a.gpu, &a.tensor, axis),
@@ -545,11 +540,7 @@ impl SimplePluginCommand for Multiply {
             .map_err(|e| error(e.to_string(), call.head))?;
         if call.has_flag("multall")? {
             for value in call.rest::<Value>(1)? {
-                let next = plugin
-                    .resources
-                    .lock()
-                    .map_err(|e| error(e.to_string(), call.head))?
-                    .get(&value, call.head)?;
+                let next = plugin.held(&value, call.head)?;
                 tensor = crate::matmul::multiply(&a.gpu, &tensor, &next.tensor)
                     .map_err(|e| error(e.to_string(), call.head))?;
             }
@@ -649,9 +640,7 @@ impl SimplePluginCommand for FromNu {
         call: &EvaluatedCall,
         input: &Value,
     ) -> Result<Value, LabeledError> {
-        let device: String = call
-            .get_flag("device")?
-            .ok_or_else(|| error("--device is required; select dN or iN", call.head))?;
+        let device = required_device(call)?;
         let dtype = call
             .get_flag::<String>("dtype")?
             .unwrap_or_else(|| "f64".into());
@@ -705,11 +694,7 @@ impl SimplePluginCommand for IntoNu {
         call: &EvaluatedCall,
         input: &Value,
     ) -> Result<Value, LabeledError> {
-        let held = plugin
-            .resources
-            .lock()
-            .map_err(|e| error(e.to_string(), call.head))?
-            .get(input, call.head)?;
+        let held = plugin.held(input, call.head)?;
         let records = call.has_flag("as-records")?;
         download_value(&held.gpu, &held.tensor, records, call.head)
     }

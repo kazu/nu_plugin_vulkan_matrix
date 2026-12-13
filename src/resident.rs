@@ -128,10 +128,8 @@ impl Resources {
     pub fn get(&self, value: &Value, span: Span) -> Result<Arc<Resident>, LabeledError> {
         let held = self.lookup(value, span)?;
         if held.tensor.dtype == <u32 as cubecl::CubeElement>::cube_type() {
-            return Err(error(
-                "use Q8_0 weights as the right operand of q8-multiply",
-                span,
-            ));
+            let msg = "use Q8_0 weights as the right operand of q8-multiply";
+            return Err(error(msg, span));
         }
         Ok(held)
     }
