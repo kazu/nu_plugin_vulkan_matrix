@@ -5,11 +5,29 @@ next release overwrites it. What belongs in a release note belongs in a commit m
 
 The crate's tags (`v*`) mark releases.
 
+## [0.2.0] - 2026-12-13
+
+### Changed
+
+- refactor: extract matrix validation and file transfer helpers
+- nu_plugin_vulkan_matrix: support inference and file-backed pipelines
+- refactor: share tensor, file transfer and inference operations
+- validation: share the Q8 projection row size calculation
+- examples: validate KV history at the transformer boundary
+- file_io: protect published NPY files across interrupted writes
+- file_io: recover interrupted NPY cursor updates
+- refactor: separate NPY restart and resume paths
+
+### Fixed
+
+- matrix: fix Q8 intermediate overflow and bound Nu list depth
+
 ## [0.1.3] - 2026-11-12
 
 ### Changed
 
 - Update to Nushell 0.117.0
+- release: v0.1.3
 
 ### Fixed
 
