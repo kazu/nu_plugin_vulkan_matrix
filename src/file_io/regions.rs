@@ -77,11 +77,7 @@ pub(super) fn write(
     if remaining.start != cursor.unwrap_or(0) {
         return Err("start must equal the number of committed rows".into());
     }
-    // The single writer can restart after a stop before the cursor rename.
     let replacement = dir.join("rows.next");
-    if cursor.is_some() && replacement.try_exists()? {
-        fs::remove_file(&replacement)?;
-    }
     if cursor.is_none() {
         if dir.try_exists()? {
             // Only an explicit restart can discard published staging metadata.
@@ -108,6 +104,9 @@ pub(super) fn write(
         File::open(stage.path())?.sync_all()?;
         fs::rename(stage.path(), &dir)?;
         File::open(parent)?.sync_all()?;
+    } else if replacement.try_exists()? {
+        // The single writer can restart after a stop before the cursor rename.
+        fs::remove_file(&replacement)?;
     }
     let mut file = OpenOptions::new()
         .read(true)
