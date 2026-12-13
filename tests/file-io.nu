@@ -8,6 +8,14 @@ def main [--device: string = 'd0'] {
     let dir = (($env.TMPDIR? | default '/tmp') | path join $'vulkan-npy-(random uuid)')
     mkdir $dir
     try {
+        let dims = 1..65 | each { 1 }
+        let deep = 1.0 | vulkan matrix from-nu --device $device --shape $dims
+        let high = $dir | path join deep.npy
+        $deep | vulkan matrix to-npy $high
+        let loaded_deep = vulkan matrix from-npy $high --device $device
+        let rejected = try { $loaded_deep | vulkan matrix into-nu | ignore; false } catch {|err| $err.rendered =~ 'up to 64 axes' }
+        check $rejected 'reject excessive Nu list depth'
+        check (($loaded_deep | vulkan matrix reshape 1 | vulkan matrix into-nu) == [1.0]) 'flatten deep NPY'
         let path = ($dir | path join 'matrix.npy')
         let a = [[1.0 2.0 3.0] [4.0 5.0 6.0]] | vulkan matrix from-nu --device $device
         $a | vulkan matrix to-npy $path

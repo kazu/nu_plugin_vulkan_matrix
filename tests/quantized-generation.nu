@@ -23,6 +23,9 @@ def main [dir: path, q8: path, --device: string = 'd0', --rounds: int = 0] {
     let logits = $actual.logits | flatten
     assert equal ($logits | length) 4096
     let errors = $logits | zip ($reference.logits | flatten) | each {|pair| $pair.0 - $pair.1 | math abs }
+    # Fixed TinyStories fixture, 4096 scores. Baseline max 0.164, mean 0.0271.
+    assert (($errors | math max) < 0.2)
+    assert (($errors | math avg) < 0.035)
     print ({
         ids: $actual.ids
         text: $actual.text

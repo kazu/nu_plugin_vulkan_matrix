@@ -17,6 +17,12 @@ def main [--device: string = 'd0'] {
         let data = 1..32 | each { into float }
         let x = $data | vulkan matrix from-nu --dtype f32 --device $device
         assert equal ($x | vulkan matrix q8-multiply $w | vulkan matrix into-nu) [-185.0 1056.0]
+        # Applying -128 before its 0.5 scale would overflow this finite product.
+        let big = 2.0 ** 121
+        let v = 0..<32 | each {|i| if $i == 2 { $big } else { 0.0 } }
+        let xbig = $v | vulkan matrix from-nu --dtype f32 --device $device
+        let y = $xbig | vulkan matrix q8-multiply $w | vulkan matrix into-nu
+        assert equal $y [($big * -64.0) ($big * 2.0)]
         let batch = $x | vulkan matrix reshape 1 32
         let stacked = $batch | vulkan matrix concat 0 $batch
         assert equal ($stacked | vulkan matrix q8-multiply $w | vulkan matrix into-nu) [[-185.0 1056.0] [-185.0 1056.0]]

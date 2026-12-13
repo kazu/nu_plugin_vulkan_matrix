@@ -11,6 +11,10 @@ let queries = [[[1 2 3] [4 5 6]] [[-1 0 2] [3 1 -2]]]
 let weights = [[[1 2] [0 3] [1 1]] [[4 -1] [1 0] [2 2]] [[0 1] [1 0] [2 3]]]
 let grid = $queries | each {|q| $weights | each {|w| product $q $w } }
 
+let precise = [16777217 16777219] | vulkan matrix from-nu --device $device --dtype f64 --shape [2 1 1]
+let unit = [[1]] | vulkan matrix from-nu --device $device --dtype f64
+assert equal ($precise | vulkan matrix bmm $unit | vulkan matrix into-nu) [[[16777217.0]] [[16777219.0]]]
+
 for dtype in [f32 f64] {
     let q = $queries | vulkan matrix from-nu --device $device --dtype $dtype
     let w = $weights | vulkan matrix from-nu --device $device --dtype $dtype

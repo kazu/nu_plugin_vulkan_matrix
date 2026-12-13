@@ -706,6 +706,10 @@ fn download_value(
     records: bool,
     span: Span,
 ) -> Result<Value, LabeledError> {
+    // Each additional axis creates a nested Nu list, recursively encoded and dropped.
+    if tensor.shape().len() > 64 {
+        return Err(error("into-nu supports up to 64 axes; reshape first", span));
+    }
     if tensor.dtype == <f64 as CubeElement>::cube_type() {
         let array = download_array::<f64>(gpu, tensor).map_err(|e| error(e.to_string(), span))?;
         into_nu(array.view(), records, span)
