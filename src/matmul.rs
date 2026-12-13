@@ -7,26 +7,7 @@ use cubek_matmul::{
 };
 use cubek_std::InputBinding;
 
-/// Multiplies matching 1D/2D f32/f64 arrays with SimpleUnit, preserving internal precision.
-/// Shape, device, dtype, buffer bounds and output allocation limits are checked before launch.
-/// The returned tensor is pending; downloading or synchronizing it reports deferred failures.
-/// Two vectors produce a rank-zero tensor; a single vector removes its corresponding output axis.
-///
-/// ```
-/// # use cubecl::wgpu::WgpuDeviceKind;
-/// # use nu_plugin_vulkan_matrix::{gpu::{open_device, upload, download}, matmul::multiply};
-/// # let gpu = open_device(WgpuDeviceKind::DiscreteGpu(0))?;
-/// let a = ndarray::array![[1.0_f64, 2.0]];
-/// let b = ndarray::array![[3.0_f64], [4.0]];
-/// let out = multiply(&gpu, &upload(&gpu, a.view())?, &upload(&gpu, b.view())?)?;
-/// assert_eq!(download::<f64>(&gpu, &out)?, a.dot(&b));
-/// let vector = nu_plugin_vulkan_matrix::gpu::upload_array(&gpu, ndarray::array![1.0_f64, 2.0].into_dyn())?;
-/// let scalar = multiply(&gpu, &vector, &vector)?;
-/// assert!(scalar.shape().is_empty());
-/// assert_eq!(nu_plugin_vulkan_matrix::gpu::download_array::<f64>(&gpu, &scalar)?[[]], 5.0);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-pub fn multiply(gpu: &Gpu, lhs: &TensorHandle, rhs: &TensorHandle) -> Result<TensorHandle> {
+fn validate_inputs(gpu: &Gpu, lhs: &TensorHandle, rhs: &TensorHandle) -> Result<()> {
     if lhs.dtype != rhs.dtype {
         return Err("multiply requires matching dtypes".into());
     }
@@ -35,9 +16,8 @@ pub fn multiply(gpu: &Gpu, lhs: &TensorHandle, rhs: &TensorHandle) -> Result<Ten
         if tensor.handle.service != gpu.client.service_id() {
             return Err("matrix belongs to another device".into());
         }
-        if !(1..=2).contains(&tensor.shape().len())
-            || tensor.strides().len() != tensor.shape().len()
-        {
+        let rank = tensor.shape().len();
+        if !(1..=2).contains(&rank) || tensor.strides().len() != rank {
             return Err("multiply only supports 1D and 2D arrays".into());
         }
         let elements = if tensor.shape().contains(&0) {
@@ -59,6 +39,30 @@ pub fn multiply(gpu: &Gpu, lhs: &TensorHandle, rhs: &TensorHandle) -> Result<Ten
             return Err("matrix shape and strides exceed its buffer".into());
         }
     }
+    Ok(())
+}
+
+/// Multiplies matching 1D/2D f32/f64 arrays with SimpleUnit, preserving internal precision.
+/// Shape, device, dtype, buffer bounds and output allocation limits are checked before launch.
+/// The returned tensor is pending; downloading or synchronizing it reports deferred failures.
+/// Two vectors produce a rank-zero tensor; a single vector removes its corresponding output axis.
+///
+/// ```
+/// # use cubecl::wgpu::WgpuDeviceKind;
+/// # use nu_plugin_vulkan_matrix::{gpu::{open_device, upload, download}, matmul::multiply};
+/// # let gpu = open_device(WgpuDeviceKind::DiscreteGpu(0))?;
+/// let a = ndarray::array![[1.0_f64, 2.0]];
+/// let b = ndarray::array![[3.0_f64], [4.0]];
+/// let out = multiply(&gpu, &upload(&gpu, a.view())?, &upload(&gpu, b.view())?)?;
+/// assert_eq!(download::<f64>(&gpu, &out)?, a.dot(&b));
+/// let vector = nu_plugin_vulkan_matrix::gpu::upload_array(&gpu, ndarray::array![1.0_f64, 2.0].into_dyn())?;
+/// let scalar = multiply(&gpu, &vector, &vector)?;
+/// assert!(scalar.shape().is_empty());
+/// assert_eq!(nu_plugin_vulkan_matrix::gpu::download_array::<f64>(&gpu, &scalar)?[[]], 5.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn multiply(gpu: &Gpu, lhs: &TensorHandle, rhs: &TensorHandle) -> Result<TensorHandle> {
+    validate_inputs(gpu, lhs, rhs)?;
     let lhs_vector = lhs.shape().len() == 1;
     let rhs_vector = rhs.shape().len() == 1;
     let lhs_view;
@@ -142,7 +146,18 @@ pub fn launch_multiply(
     {
         return Err("multiply requires compatible 2D shapes and matching dtypes".into());
     }
-    let out = TensorHandle::empty(&gpu.client, vec![lhs.shape()[0], rhs.shape()[1]], lhs.dtype);
+    let shape = vec![lhs.shape()[0], rhs.shape()[1]];
+    launch_product(gpu, lhs, rhs, shape, strategy)
+}
+
+fn launch_product(
+    gpu: &Gpu,
+    lhs: &TensorHandle,
+    rhs: &TensorHandle,
+    shape: Vec<usize>,
+    strategy: &Strategy,
+) -> Result<(TensorHandle, MatmulElems)> {
+    let out = TensorHandle::empty(&gpu.client, shape, lhs.dtype);
     let mut elems = MatmulElems::from_globals(&MatmulGlobalElems {
         lhs: lhs.dtype,
         rhs: rhs.dtype,

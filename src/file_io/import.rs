@@ -12,6 +12,14 @@ pub(super) struct Context {
     pub family: u32,
     pub alignment: usize,
 }
+
+fn page_size() -> Result<usize> {
+    match unsafe { libc::sysconf(libc::_SC_PAGESIZE) } {
+        n if n > 0 => Ok(n as usize),
+        _ => Err("cannot obtain page size".into()),
+    }
+}
+
 impl Context {
     pub fn new(gpu: &Gpu) -> Result<Self> {
         let hal = unsafe { gpu.device.as_hal::<wgpu::hal::api::Vulkan>() }
@@ -114,10 +122,7 @@ impl Imported {
             let len = usize::try_from(offset.checked_add(req.size).ok_or("import size overflow")?)?
                 .checked_next_multiple_of(ctx.alignment)
                 .ok_or("import size overflow")?;
-            let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-            if page <= 0 {
-                return Err("cannot obtain page size".into());
-            }
+            let page = page_size()?;
             let file_len = file.metadata()?.len();
             if file_len < required_len
                 || len as u64

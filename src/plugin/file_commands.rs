@@ -70,11 +70,7 @@ impl SimplePluginCommand for ToNpy {
         call: &EvaluatedCall,
         input: &Value,
     ) -> Result<Value, LabeledError> {
-        let resident = plugin
-            .resources
-            .lock()
-            .map_err(|e| error(e.to_string(), call.head))?
-            .get(input, call.head)?;
+        let resident = plugin.held(input, call.head)?;
         crate::file_io::save(
             &resident.gpu,
             &resident.tensor,

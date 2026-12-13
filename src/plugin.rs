@@ -16,7 +16,7 @@ use crate::{
     convert::{from_nu, into_nu},
     elementwise::{Arithmetic, Operand},
     gpu::{Gpu, download_array, open_device, upload_array},
-    resident::{Resources, error},
+    resident::{Resident, Resources, error},
 };
 use cubecl::{
     CubeElement,
@@ -48,6 +48,12 @@ impl MatrixPlugin {
             resources: Mutex::new(Resources::new()?),
             devices: Mutex::new(BTreeMap::new()),
         })
+    }
+    fn held(&self, value: &Value, span: Span) -> Result<Arc<Resident>, LabeledError> {
+        self.resources
+            .lock()
+            .map_err(|e| error(e.to_string(), span))?
+            .get(value, span)
     }
     fn device(&self, name: &str, span: Span) -> Result<Arc<Gpu>, LabeledError> {
         let mut devices = self

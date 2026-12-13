@@ -12,6 +12,15 @@ use vulkan_matrix_backend::{AutoCompiler, WgpuMemory, WgpuServer, wgpu};
 pub(crate) fn load(gpu: &Gpu, path: &Path, shared: bool) -> Result<TensorHandle> {
     let mut file = File::open(path)?;
     let layout = format::read(&mut file)?;
+    load_layout(gpu, file, layout, shared)
+}
+
+fn load_layout(
+    gpu: &Gpu,
+    file: File,
+    layout: format::Layout,
+    shared: bool,
+) -> Result<TensorHandle> {
     crate::gpu::check_dtype(gpu, layout.dtype)?;
     gpu.client
         .exclusive(|| {
@@ -113,34 +122,7 @@ pub(crate) fn save(gpu: &Gpu, input: &TensorHandle, path: &Path, force: bool) ->
                     end.checked_next_multiple_of(ctx.alignment)
                         .ok_or("file size overflow")? as u64,
                 )?;
-                let imported = import::Imported::new(
-                    &ctx,
-                    temp.as_file().try_clone()?,
-                    end as u64,
-                    0,
-                    true,
-                    end as u64,
-                )?;
-                cubecl::future::block_on(gpu.client.sync_buffers([&tensor.handle]))?;
-                let resource = gpu
-                    .client
-                    .get_resource::<WgpuServer<AutoCompiler>>(tensor.handle.clone())?;
-                let raw = unsafe {
-                    resource
-                        .resource()
-                        .buffer
-                        .as_hal::<wgpu::hal::api::Vulkan>()
-                }
-                .ok_or("Vulkan buffer required")?;
-                transfer::copy(
-                    &ctx,
-                    unsafe { raw.raw_handle() },
-                    resource.resource().offset,
-                    imported.buffer,
-                    header.len() as u64,
-                    bytes as u64,
-                )?;
-                drop(imported);
+                write_tensor(gpu, &ctx, &tensor, temp.as_file(), header.len(), bytes)?;
                 temp.as_file().set_len(end as u64)?;
                 temp.as_file().sync_all()?;
                 if force {
@@ -154,4 +136,31 @@ pub(crate) fn save(gpu: &Gpu, input: &TensorHandle, path: &Path, force: bool) ->
             .map_err(|e| e.to_string())
         })?
         .map_err(Into::into)
+}
+
+fn write_tensor(
+    gpu: &Gpu,
+    ctx: &import::Context,
+    tensor: &TensorHandle,
+    file: &File,
+    offset: usize,
+    bytes: usize,
+) -> Result<()> {
+    let end = offset + bytes;
+    let imported = import::Imported::new(ctx, file.try_clone()?, end as u64, 0, true, end as u64)?;
+    cubecl::future::block_on(gpu.client.sync_buffers([&tensor.handle]))?;
+    let resource = gpu
+        .client
+        .get_resource::<WgpuServer<AutoCompiler>>(tensor.handle.clone())?;
+    let resource = resource.resource();
+    let raw = unsafe { resource.buffer.as_hal::<wgpu::hal::api::Vulkan>() }
+        .ok_or("Vulkan buffer required")?;
+    transfer::copy(
+        ctx,
+        unsafe { raw.raw_handle() },
+        resource.offset,
+        imported.buffer,
+        offset as u64,
+        bytes as u64,
+    )
 }
